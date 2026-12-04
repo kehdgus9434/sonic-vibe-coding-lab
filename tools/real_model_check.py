@@ -5,7 +5,7 @@
 확인 항목
 1. 기준 3조건(reference_pd / 모드 0 / 모드 2) 전체 길이 실행과 소요 시간
 2. Lab 2 '흔한 실수' 4가지가 각각 어떤 결과를 내는지
-3. 메쉬 렌더링(OSMesa/EGL) · 골격 영상
+3. MuJoCo 메쉬 렌더링(OSMesa/EGL)
 4. 학생용 노트북 3개를 빈칸 상태로 끝까지 실행 — 빈칸 때문에 생기는 오류(AssertionError, NameError) 외의 오류가 없어야 함
    (빈칸을 모범답안으로 채운 실행은 강사용 비공개 저장소의 run-answers가 담당)
 """
@@ -97,7 +97,6 @@ def main():
     t0 = time.time()
     video = render.mesh_video(lab, base["2"][1], a.out / "mode2_mesh.mp4", label="real model / mode 2", seconds=6)
     result["mesh_video"] = {"ok": video is not None, "seconds": round(time.time() - t0)}
-    render.skeleton_video(lab, base["2"][1], a.out / "mode2_skeleton.mp4", title="mode 2", seconds=6)
 
     if not a.skip_notebooks:
         print("== 4. 학생용 노트북 (빈칸 상태)", flush=True)

@@ -42,9 +42,17 @@ def main():
     camera.distance, camera.azimuth, camera.elevation = 2.8, 135, -15
     opt = mujoco.MjvOption()
     opt.sitegroup[:] = 0
-    try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 16)
-    except OSError:
+    for font_path in (
+        "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ):
+        try:
+            font = ImageFont.truetype(font_path, 16)
+            break
+        except OSError:
+            continue
+    else:
         font = ImageFont.load_default()
     a.out.parent.mkdir(parents=True, exist_ok=True)
     with mujoco.Renderer(model, width=a.width, height=a.height) as renderer, \

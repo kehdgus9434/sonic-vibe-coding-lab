@@ -29,4 +29,4 @@ Chrome 게스트 창이나 시크릿 창을 쓰고, 수업이 끝나면 Google(�
 conda env create -f environment.yml && conda activate sonic-lab
 jupyter lab          # notebooks/ 실행. CPU만 사용
 ```
-메쉬 영상은 OpenGL(Linux는 `libosmesa6`)이 필요하며, 없으면 골격 영상으로 대신 보여 줍니다.
+G1 영상은 MuJoCo로 렌더링합니다. Linux CPU 환경에서는 `libosmesa6`, GPU 환경에서는 EGL을 사용할 수 있습니다.
