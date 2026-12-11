@@ -1,4 +1,4 @@
-"""Day 3 실험 결과 정리 도우미."""
+"""폐루프 실습과 실험 결과 시각화."""
 
 from __future__ import annotations
 
@@ -6,6 +6,9 @@ import numpy as np
 
 COLUMNS = ["label", "simulated_frames", "requested_frames", "completed", "stop_reason",
            "min_root_z_m", "min_pelvis_up_cosine", "joint_rmse_deg", "mean_abs_joint_error_deg", "runtime_s"]
+
+# SMPL 24관절 순서에서 1번부터 23번 관절까지의 부모 관절.
+_SMPL_PARENT = [0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 12, 13, 14, 16, 17, 18, 19, 20, 21]
 
 
 def table(results: dict):
@@ -69,3 +72,62 @@ def plot(results: dict, lab=None):
     for ax in axes:
         ax.legend(fontsize=8)
     return fig
+
+
+def plot_smpl_encoder_inputs(lab, results, baseline, comparison, frame=None):
+    """같은 정책 스텝에서 기록한 모드 2의 사람 관절 입력과 상대 루트 방향을 비교합니다."""
+    import matplotlib.pyplot as plt
+    from mpl_toolkits.mplot3d.art3d import Line3DCollection
+    from scipy.spatial.transform import Rotation as R
+
+    names = (baseline, comparison)
+    inputs = [results[name][1]["encoder_input"] for name in names]
+    common_frames = min(map(len, inputs))
+    if not common_frames:
+        raise ValueError("두 조건에 공통으로 기록된 Encoder 입력이 없습니다.")
+    if frame is None:
+        frame = common_frames - 1
+    if not 0 <= frame < common_frames:
+        raise ValueError(f"공통 프레임 범위는 0~{common_frames - 1}입니다.")
+
+    observations = np.stack([run[frame] for run in inputs])
+    sl = lab.contract.enc_slices
+    joints = observations[:, sl["smpl_joints_10frame_step1"]].reshape(2, 10, 24, 3)
+    wrists = observations[:, sl["motion_joint_positions_wrists_10frame_step1"]]
+    rotation_columns = observations[:, sl["smpl_anchor_orientation_10frame_step1"]].reshape(2, 10, 3, 2)[:, 0]
+    first, second = rotation_columns[:, :, 0], rotation_columns[:, :, 1]
+    rotations = R.from_matrix(np.stack([first, second, np.cross(first, second)], axis=-1))
+    local_pose = joints[:, 0]
+    robot_frame_pose = [rotation.apply(pose) for rotation, pose in zip(rotations, local_pose)]
+    metrics = {
+        "frame": frame,
+        "time_s": float(lab.motion.times[frame]),
+        "smpl_max_delta_m": float(np.max(np.abs(joints[0] - joints[1]))),
+        "wrist_max_delta_rad": float(np.max(np.abs(wrists[0] - wrists[1]))),
+        "root_rotation_delta_deg": float(np.degrees((rotations[0].inv() * rotations[1]).magnitude())),
+        "last_common_frame": common_frames - 1,
+    }
+
+    korean_font()
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.8), subplot_kw={"projection": "3d"}, layout="constrained")
+    poses = np.concatenate([local_pose, robot_frame_pose])
+    lo, hi = poses.min(axis=(0, 1)), poses.max(axis=(0, 1))
+    center = (lo + hi) / 2
+    radius = max(np.max(hi - lo) * .55, .05)
+    edges = np.column_stack((_SMPL_PARENT, np.arange(1, 24)))
+    panels = (("Encoder에 들어간 SMPL 관절 좌표", local_pose),
+              ("각 로봇의 기저 방향으로 회전한 관절 좌표", robot_frame_pose))
+    styles = (("#2457a7", "-", 14, "#2457a7"), ("#c4501d", "--", 35, "none"))
+    for ax, (title, panel) in zip(axes, panels):
+        for name, pose, (color, line, size, fill) in zip(names, panel, styles):
+            ax.add_collection3d(Line3DCollection(pose[edges], colors=color, linestyles=line))
+            ax.scatter(*pose.T, s=size, facecolors=fill, edgecolors=color, depthshade=False, label=name)
+        ax.set(title=title, xlabel="X (m)", ylabel="Y (m)", zlabel="Z (m)",
+               xlim=center[0] + np.array([-radius, radius]),
+               ylim=center[1] + np.array([-radius, radius]),
+               zlim=center[2] + np.array([-radius, radius]))
+        ax.set_box_aspect((1, 1, 1))
+        ax.view_init(elev=18, azim=-57)
+    axes[0].legend(loc="upper left", fontsize=8)
+    fig.suptitle(f"Encoder 입력 · 프레임 {frame} · {metrics['time_s']:.2f}초")
+    return fig, metrics

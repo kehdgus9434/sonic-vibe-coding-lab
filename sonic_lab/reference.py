@@ -467,13 +467,14 @@ class Simulator:
 # ---------------------------------------------------------------------------
 
 def run_physics(sim: Simulator, policy: Policy, motion: Motion, mode, max_frames=None,
-                pipeline=None, on_frame=None, verbose=False):
+                pipeline=None, on_frame=None, verbose=False, *, record_encoder_input=False):
     """초기화 이후 루트 강제·탄성 지지 없이 정책만으로 실행합니다.
 
     mode: 0(G1 참조), 2(SMPL 인체), "reference_pd"(정책 없이 참조 관절각 PD 재생)
     pipeline: Day 2 실습용. `decoder_obs(token, history)`, `action_to_target(action, contract)`,
               `observation(sim, previous_action)`를 가진 객체를 넣으면 해당 단계를 대체합니다.
     on_frame: Day 3 실습용 콜백 `on_frame(frame, sim)` — 외란(xfrc_applied) 등을 넣을 때 사용.
+    record_encoder_input: 정책 실행 중 실제 Encoder 입력을 프레임마다 `arrays["encoder_input"]`에 저장.
     """
     c = sim.contract
     initialization = sim.reset(motion)
@@ -486,6 +487,8 @@ def run_physics(sim: Simulator, policy: Policy, motion: Motion, mode, max_frames
     history = deque([observe(previous) for _ in range(10)], maxlen=10)
     n = min(len(motion.times), max_frames) if max_frames is not None else len(motion.times)
     rows = {key: [] for key in ["qpos", "qvel", "action_il", "target_mj", "token", "max_torque_nm", "up_cosine"]}
+    if record_encoder_input and mode != "reference_pd":
+        rows["encoder_input"] = []
     reason = "completed_requested_interval"
     begin = time.perf_counter()
     for frame in range(n):
@@ -495,7 +498,11 @@ def run_physics(sim: Simulator, policy: Policy, motion: Motion, mode, max_frames
         if mode == "reference_pd":
             target, action, token = motion.g1_q[frame], np.zeros(29), np.zeros(64)
         else:
-            token = policy.encode(motion, frame, sim.base_xyzw(), alignment, mode)
+            if record_encoder_input:
+                encoder_input = policy.encoder_obs(motion, frame, sim.base_xyzw(), alignment, mode)
+                token = policy.encode_obs(encoder_input)
+            else:
+                token = policy.encode(motion, frame, sim.base_xyzw(), alignment, mode)
             action = policy.decode_obs(build_dec(token, list(history)))
             target = to_target(action, c)
         torque = sim.step(target)
@@ -503,6 +510,8 @@ def run_physics(sim: Simulator, policy: Policy, motion: Motion, mode, max_frames
         if not np.isfinite(sim.data.qpos).all() or not np.isfinite(sim.data.qvel).all():
             reason = "nonfinite_simulation_state"
             break
+        if "encoder_input" in rows:
+            rows["encoder_input"].append(encoder_input)
         up = float(R.from_quat(sim.base_xyzw()).as_matrix()[2, 2])
         for key, value in {"qpos": sim.data.qpos.copy(), "qvel": sim.data.qvel.copy(), "action_il": np.asarray(action).copy(),
                            "target_mj": np.asarray(target).copy(), "token": np.asarray(token).copy(),

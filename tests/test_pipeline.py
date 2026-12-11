@@ -58,6 +58,25 @@ def test_run_physics_modes(lab):
     for mode in ["reference_pd", 0, 2]:
         summary, arrays = ref.run_physics(lab.sim, lab.policy, lab.motion, mode, max_frames=20)
         assert summary["simulated_frames"] > 0 and arrays["qpos"].shape[1] == lab.sim.model.nq
+        assert "encoder_input" not in arrays
+
+
+def test_records_encoder_inputs_used_for_smpl_tokens(lab):
+    from scipy.spatial.transform import Rotation as R
+    from sonic_lab import reference as ref
+
+    motion = lab.motion
+    lab.sim.reset(motion)
+    robot = lab.sim.base_xyzw()
+    alignment = R.from_euler("z", ref.yaw(R.from_quat(robot)) - ref.yaw(R.from_quat(motion.human_root_xyzw[0])))
+    expected_first = lab.policy.encoder_obs(motion, 0, robot, alignment, mode=2)
+
+    summary, arrays = ref.run_physics(lab.sim, lab.policy, motion, mode=2, max_frames=4, record_encoder_input=True)
+    inputs = arrays["encoder_input"]
+    assert inputs.shape == (summary["simulated_frames"], 1762)
+    np.testing.assert_array_equal(inputs[0], expected_first)
+    for encoder_input, token in zip(inputs, arrays["token"], strict=True):
+        np.testing.assert_allclose(lab.policy.encode_obs(encoder_input), token)
 
 
 def test_mirrored_sample_loads(lab):
